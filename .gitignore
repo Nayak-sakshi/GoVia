@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.tooling/
+.env
+.env.*
+!.env.example
+src/infrastructure/database/generated/
+*.tsbuildinfo

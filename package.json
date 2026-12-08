@@ -1,0 +1,66 @@
+{
+  "name": "uber-clone-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "events:process": "node dist/infrastructure/queue/process-rides.js",
+    "test:processor": "npm run build && node --test test/queue/processor.test.mjs",
+    "events:enqueue": "node dist/infrastructure/queue/consume-rides.js",
+    "test:queue": "npm run build && node --test test/queue/consumer.test.mjs",
+    "events:publish": "node dist/infrastructure/kafka/publish-rides.js",
+    "test:kafka": "npm run build && node --test test/kafka/publisher.test.mjs",
+    "build": "npm run prisma:generate && nest build",
+    "start": "node dist/main.js",
+    "prestart:dev": "npm run prisma:generate",
+    "start:dev": "nest start --watch",
+    "prisma:generate": "prisma generate --config prisma7.config.ts",
+    "prisma:validate": "prisma validate --config prisma7.config.ts",
+    "db:migrate": "prisma migrate dev --config prisma7.config.ts",
+    "db:deploy": "prisma migrate deploy --config prisma7.config.ts",
+    "admin:create": "node dist/modules/auth/create-admin.js",
+    "test": "npm run build && node --test test/unit/*.test.mjs",
+    "test:integration": "npm run build && node --test test/integration/*.test.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.0",
+    "@nestjs/config": "^4.0.0",
+    "@nestjs/core": "^11.1.0",
+    "@nestjs/jwt": "^11.0.0",
+    "@nestjs/passport": "^11.0.0",
+    "@nestjs/platform-express": "^11.1.0",
+    "@nestjs/platform-socket.io": "^11.2.12",
+    "@nestjs/swagger": "^11.0.0",
+    "@nestjs/websockets": "^11.2.12",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "bullmq": "^5.81.6",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.0",
+    "dotenv": "^17.0.0",
+    "kafkajs": "^2.2.4",
+    "passport": "^0.7.0",
+    "passport-jwt": "^4.0.1",
+    "pg": "^8.16.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.0",
+    "socket.io": "^4.8.4"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/passport-jwt": "^4.0.0",
+    "prisma": "7.10.1",
+    "socket.io-client": "^4.8.4",
+    "typescript": "~5.9.3"
+  }
+}

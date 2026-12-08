@@ -1,0 +1,144 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/infrastructure/database/generated"
+  moduleFormat = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  RIDER
+  DRIVER
+  ADMIN
+}
+
+model User {
+  id           String         @id @default(uuid()) @db.Uuid
+  email        String         @unique @db.VarChar(254)
+  passwordHash String
+  name         String         @db.VarChar(100)
+  role         Role
+  rider        RiderProfile?
+  driver       DriverProfile?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model RiderProfile {
+  userId String  @id @db.Uuid
+  phone  String? @db.VarChar(16)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rides  Ride[]
+  notifications RiderNotification[]
+}
+
+model RiderNotification {
+  eventId    BigInt       @id
+  riderId    String       @db.Uuid
+  rideId     String       @db.Uuid
+  status     RideStatus
+  occurredAt DateTime     @db.Timestamptz(3)
+  rider      RiderProfile @relation(fields: [riderId], references: [userId], onDelete: Cascade)
+
+  @@index([riderId, occurredAt, eventId])
+}
+
+model DriverProfile {
+  userId    String   @id @db.Uuid
+  available Boolean  @default(false)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle?
+  location  DriverLocation?
+  rides     Ride[]
+}
+
+model DriverLocation {
+  driverId   String @id @db.Uuid
+  point      Unsupported("geography(Point,4326)")
+  reportedAt DateTime @db.Timestamptz(3)
+  driver     DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+
+  @@index([point], type: Gist)
+}
+
+model Vehicle {
+  driverId String        @id @db.Uuid
+  plate    String        @unique @db.VarChar(16)
+  make     String        @db.VarChar(50)
+  model    String        @db.VarChar(50)
+  color    String        @db.VarChar(30)
+  driver   DriverProfile @relation(fields: [driverId], references: [userId], onDelete: Cascade)
+}
+
+enum RideStatus {
+  REQUESTED
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Ride {
+  id               String         @id @default(uuid()) @db.Uuid
+  riderId          String         @db.Uuid
+  driverId         String?        @db.Uuid
+  requestKey       String         @db.Uuid
+  status           RideStatus     @default(REQUESTED)
+  pickupAddress    String         @db.VarChar(200)
+  pickupLatitude   Float
+  pickupLongitude  Float
+  dropoffAddress   String         @db.VarChar(200)
+  dropoffLatitude  Float
+  dropoffLongitude Float
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  rider            RiderProfile   @relation(fields: [riderId], references: [userId], onDelete: Restrict)
+  driver           DriverProfile? @relation(fields: [driverId], references: [userId], onDelete: Restrict)
+
+  transitionReceipts RideTransitionReceipt[]
+  fare RideFare?
+
+  @@unique([riderId, requestKey])
+  @@index([riderId, createdAt, id])
+  @@index([driverId, createdAt, id])
+  @@index([createdAt, id])
+}
+
+model RideFare {
+  rideId            String @id @db.Uuid
+  currency          String @db.Char(3)
+  baseFarePaise     Int
+  perKilometerPaise Int
+  distanceMeters    Int
+  distanceFarePaise Int
+  totalPaise        Int
+  ride              Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
+}
+
+model RideOutboxEvent {
+  id          BigInt     @id @default(autoincrement())
+  rideId      String     @db.Uuid
+  riderId     String     @db.Uuid
+  driverId    String?    @db.Uuid
+  status      RideStatus
+  occurredAt  DateTime   @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  publishedAt DateTime?  @db.Timestamptz(3)
+
+  @@index([publishedAt, id])
+  @@index([rideId, id])
+}
+
+model RideTransitionReceipt {
+  rideId     String     @db.Uuid
+  actorId    String     @db.Uuid
+  requestKey String     @db.Uuid
+  status     RideStatus
+  driverId   String?    @db.Uuid
+  updatedAt  DateTime
+  ride       Ride       @relation(fields: [rideId], references: [id], onDelete: Cascade)
+
+  @@id([rideId, actorId, requestKey])
+}
