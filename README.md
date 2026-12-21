@@ -25,7 +25,7 @@ npm run build
 npm run start:dev
 ```
 
-Readiness is at `http://localhost:3000/api/v1/health`. Swagger is at `http://localhost:3000/docs` when enabled. The OpenAPI document is at `/docs-json`. Use `npm start` to run the last compiled build.
+Use `/api/v1/health/live` for the API process liveness probe and `/api/v1/health` for traffic readiness. During a PostgreSQL outage, readiness returns 503 and a responsive API continues to return 200 for liveness. Swagger is at `http://localhost:3000/docs` when enabled. The OpenAPI document is at `/docs-json`. Use `npm start` to run the last compiled build.
 
 ## Create an admin
 
@@ -64,6 +64,8 @@ For the Kafka-to-BullMQ consumer, start both services with `docker compose --pro
 Run `npm run events:process` in a third terminal to persist ride-status notifications. The worker needs the same database as the API and the same Redis queue as the consumer. Newly queued jobs retry transient failures up to five total attempts with exponential backoff. Failed jobs remain available for inspection. Run `npm run test:processor` with `TEST_DATABASE_URL` pointing to a migrated disposable database and Redis running.
 
 ## Tests
+
+The **Build and test API** GitHub Actions job runs on pushes and pull requests. It installs the locked dependencies, validates the Prisma schema, applies migrations to an empty PostGIS database, builds the API, and runs the unit and HTTP integration suites. Payment tests use local fixtures. The job then starts Kafka and Redis with Compose, waits for both services to respond, and runs the publisher, queue consumer and notification processor tests sequentially against the same build.
 
 ```powershell
 npm test

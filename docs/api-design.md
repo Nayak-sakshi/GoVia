@@ -1,10 +1,13 @@
 # API design
 
+Each HTTP response includes a server-generated UUID in `X-Request-ID`. Use this value to find the matching `HttpAccess` log entry and any unexpected-error log. Access logs include the method, matched route template when available, HTTP status when headers were sent, elapsed milliseconds and completion outcome. Each retry gets a fresh request ID.
+
 All routes below use the `/api/v1` prefix. Protected routes require a JWT bearer token. Requests with a body use JSON.
 
 | Method and path | Access | Purpose |
 | --- | --- | --- |
 | `GET /health` | Public | Check PostgreSQL readiness. |
+| `GET /health/live` | Public | Check that the API can serve HTTP requests. Returns `data.api` set to `up`. |
 | `POST /auth/register` | Public | Create an account with `email`, `password`, `name`, and `role` set to `RIDER` or `DRIVER`. |
 | `POST /auth/login` | Public | Exchange `email` and `password` for an access token. |
 | `GET /users/me` | Signed in | View your account. |
@@ -80,3 +83,24 @@ Connect a Socket.IO 4 client to the `/ride-tracking` namespace on the API host w
 ```
 
 `statuscode` matches the HTTP status code. Validation errors also include field paths in `data.details`. Unexpected errors return a generic `500` message. A database outage makes readiness return `503` with `DATABASE_UNAVAILABLE`.
+## Payment initiation
+
+A rider calls `POST /api/v1/rides/:id/payment` with a bearer token and no body. For a completed ride with a booking fare, the response is HTTP 200 with `data.id`, `rideId`, `status` (`PENDING` or `PAID`), `amountPaise` and `currency`. Concurrent and repeated calls return the same payment ID. The amount comes from the stored fare.
+
+Another rider's ride returns 404. An unfinished or cancelled ride returns 409 with `RIDE_NOT_COMPLETED`. A completed ride without a historical booking fare returns 409 with `FARE_UNAVAILABLE`.
+
+### Razorpay Test Mode
+
+Configure `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` together in the backend environment and restart the API. Use credentials from the same test merchant account throughout an order's lifetime. Without keys, local payment initiation still works and checkout returns 503.
+
+1. As the ride owner, POST to `/api/v1/rides/:id/payment/checkout` with no body. Supply the returned `keyId`, `orderId`, `amountPaise` and `currency` to Razorpay Standard Checkout as `key`, `order_id`, `amount` and `currency`. Retries reuse the saved order. After an upstream error, retry the same endpoint.
+2. After Checkout finishes, POST to `/api/v1/rides/:id/payment/confirm` with no body. The backend independently fetches the saved order with merchant credentials and checks its ID, receipt, currency and amount. Read `data.status`. A fully paid order returns `PAID`; incomplete capture returns `PENDING` and can be checked again. If checkout is interrupted, call confirm when the rider returns. This records capture, not a bank payout.
+
+See [Razorpay Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/).
+
+### Automatic payment confirmation
+
+Set `RAZORPAY_WEBHOOK_SECRET` in the backend environment and restart the API. In the Razorpay Test Mode dashboard, register your public HTTPS endpoint at `/api/v1/webhooks/razorpay`, select `order.paid`, and enter the same dedicated webhook secret. Razorpay signs the request body and sends the signature in `X-Razorpay-Signature`.
+
+A matching paid order updates the local payment even when the rider leaves checkout. Duplicate deliveries return 200. Signed events for other orders or event types are acknowledged and ignored. An invalid signature returns 401, an inconsistent paid order returns 400, and a missing secret returns 503. See [Razorpay webhook testing](https://razorpay.com/docs/webhooks/validate-test/).
+

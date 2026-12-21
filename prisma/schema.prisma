@@ -108,6 +108,7 @@ model Ride {
 }
 
 model RideFare {
+  payment           Payment?
   rideId            String @id @db.Uuid
   currency          String @db.Char(3)
   baseFarePaise     Int
@@ -116,6 +117,19 @@ model RideFare {
   distanceFarePaise Int
   totalPaise        Int
   ride              Ride @relation(fields: [rideId], references: [id], onDelete: Cascade)
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+}
+
+model Payment {
+  orderId String? @unique
+  id     String        @id @default(uuid()) @db.Uuid
+  rideId String        @unique @db.Uuid
+  status PaymentStatus @default(PENDING)
+  fare   RideFare      @relation(fields: [rideId], references: [rideId], onDelete: Cascade)
 }
 
 model RideOutboxEvent {

@@ -5,6 +5,9 @@ export interface Environment {
   SWAGGER_ENABLED: boolean;
   JWT_SECRET: string;
   JWT_TTL_SECONDS: number;
+  RAZORPAY_KEY_ID?: string;
+  RAZORPAY_KEY_SECRET?: string;
+  RAZORPAY_WEBHOOK_SECRET?: string;
 }
 
 function integer(value: unknown, key: string, fallback: number, min: number, max: number): number {
@@ -40,7 +43,23 @@ export function validateEnvironment(values: Record<string, unknown>): Environmen
     throw new Error('JWT_SECRET must contain at least 32 bytes and use a real secret in production');
   }
 
+  const keyId = values.RAZORPAY_KEY_ID || undefined;
+  const keySecret = values.RAZORPAY_KEY_SECRET || undefined;
+  if ((keyId || keySecret) && (typeof keyId !== 'string' || !/^rzp_test_[A-Za-z0-9]+$/.test(keyId)
+    || typeof keySecret !== 'string' || !keySecret.trim() || keySecret.trim() !== keySecret)) {
+    throw new Error('Configure RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET together using Test Mode credentials');
+  }
+
+  const webhookSecret = values.RAZORPAY_WEBHOOK_SECRET || undefined;
+  if (webhookSecret !== undefined && (typeof webhookSecret !== 'string' || !webhookSecret.trim()
+    || webhookSecret === keySecret)) {
+    throw new Error('Use a dedicated RAZORPAY_WEBHOOK_SECRET for webhook signatures');
+  }
+
   return {
+    RAZORPAY_WEBHOOK_SECRET: webhookSecret,
+    RAZORPAY_KEY_ID: keyId as string | undefined,
+    RAZORPAY_KEY_SECRET: keySecret as string | undefined,
     NODE_ENV: nodeEnv,
     PORT: integer(values.PORT, 'PORT', 3000, 1, 65535),
     DATABASE_URL: databaseUrl,

@@ -2,6 +2,8 @@ import { Catch, HttpException, HttpStatus, Logger, type ArgumentsHost, type Exce
 import { HttpAdapterHost } from '@nestjs/core';
 import { ApiException } from '../exceptions/api.exception.js';
 import { apiResponse } from '../responses/api-response.js';
+import type { Response } from 'express';
+import { requestIdHeader } from '../http/request-logging.middleware.js';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -12,8 +14,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
   catch(error: unknown, host: ArgumentsHost): void {
     const status = error instanceof HttpException ? error.getStatus() : 500;
     const unexpected = status >= 500 && !(error instanceof ApiException);
+    const response = host.switchToHttp().getResponse<Response>();
     if (unexpected) {
-      this.logger.error(error instanceof Error ? error.stack : 'Unhandled HTTP error');
+      this.logger.error({ requestId: response.getHeader(requestIdHeader), message: 'Unhandled HTTP error' },
+        error instanceof Error ? error.stack : undefined);
     }
 
     const message = unexpected ? 'Internal server error'
@@ -23,7 +27,6 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const data = details ? { code, details } : { code };
 
     const { httpAdapter } = this.adapterHost;
-    const response = host.switchToHttp().getResponse();
     if (!httpAdapter.isHeadersSent(response)) {
       httpAdapter.reply(response, apiResponse(status, message, data), status);
     }

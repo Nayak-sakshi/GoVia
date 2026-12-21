@@ -1,0 +1,47 @@
+name: Backend CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: Build and test API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: rides
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: rides_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U rides -d rides_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://rides:ci_only@127.0.0.1:5432/rides_test
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:validate
+      - run: npm run db:deploy
+      - run: npm run build
+      - name: Run unit and HTTP integration tests
+        run: TEST_DATABASE_URL="$DATABASE_URL" node --test test/unit/*.test.mjs test/integration/*.test.mjs
+      - name: Start Kafka and Redis
+        run: docker compose --env-file .env.example --profile events up -d --wait --wait-timeout 120 kafka redis
+      - name: Run event worker integration tests
+        run: TEST_DATABASE_URL="$DATABASE_URL" node --test --test-concurrency=1 test/kafka/*.test.mjs test/queue/*.test.mjs
+      - name: Show event service logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example --profile events logs --tail=100 kafka redis

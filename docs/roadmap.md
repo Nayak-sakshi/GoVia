@@ -10,6 +10,6 @@
 | 5 | Real-time communication and location tracking | Live driver locations for assigned and in-progress rides implemented |
 | 6 | Broader concurrency, locking, and idempotency workflows | Keyed retries for manual assignment, start, complete, and cancel implemented |
 | 7 | Event-driven architecture with Kafka and BullMQ | Implemented. Ride events produce rider inbox notifications. |
-| 8 | Pricing and payments | Fare estimates and booking fare snapshots implemented. Payment integration pending. |
-| 9 | Production readiness, monitoring, testing, and deployment | Planned |
+| 8 | Pricing and payments | Fare estimates, booking fare snapshots, Razorpay Test Mode checkout, rider confirmation and signed order.paid webhook reconciliation implemented. |
+| 9 | Production readiness, monitoring, testing, and deployment | In progress. HTTP probes, correlated access logs, and CI checks for builds, migrations, API requests and event workers implemented. |
 | 10 | Advanced distributed architecture and optional service extraction | Planned |

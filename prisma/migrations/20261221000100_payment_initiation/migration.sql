@@ -1,0 +1,7 @@
+CREATE TYPE "PaymentStatus" AS ENUM ('PENDING');
+
+CREATE TABLE "Payment" (
+  "id" UUID PRIMARY KEY,
+  "rideId" UUID NOT NULL UNIQUE REFERENCES "RideFare"("rideId") ON DELETE CASCADE ON UPDATE CASCADE,
+  "status" "PaymentStatus" NOT NULL DEFAULT 'PENDING'
+);

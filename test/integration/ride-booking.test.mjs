@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { io } from 'socket.io-client';
 import { once } from 'node:events';
@@ -12,6 +12,9 @@ process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = integrationUrl;
 process.env.JWT_SECRET = randomUUID() + randomUUID();
 process.env.SWAGGER_ENABLED = 'true';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_fixture';
+process.env.RAZORPAY_KEY_SECRET = 'test-fixture-only';
+process.env.RAZORPAY_WEBHOOK_SECRET = 'webhook-fixture-only';
 
 const { createApp } = await import('../../dist/create-app.js');
 const { PrismaService } = await import('../../dist/infrastructure/database/prisma.service.js');
@@ -362,7 +365,56 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     const conflicting = await api('POST', `/rides/${assigned.id}/complete`, { token: driver.token, key: startKey });
     assert.equal(conflicting.json.data.code, 'IDEMPOTENCY_KEY_REUSED');
     assert.equal((await api('POST', `/rides/${assigned.id}/cancel`, { token: assignedRider.token })).status, 409);
+    const payment = token => api('POST', `/rides/${assigned.id}/payment`, { token });
+    assert.equal((await payment(assignedRider.token)).json.data.code, 'RIDE_NOT_COMPLETED');
     assert.equal((await api('POST', `/rides/${assigned.id}/complete`, { token: driver.token })).json.data.status, 'COMPLETED');
+    assert.equal((await payment(pendingRider.token)).status, 404);
+    assert.equal((await payment(driver.token)).status, 403);
+    const receipts = await Promise.all([payment(assignedRider.token), payment(assignedRider.token)]);
+    assert.equal(receipts[0].status, 200);
+    assert.deepEqual(receipts[0].json, receipts[1].json);
+    assert.deepEqual(receipts[0].json.data, {
+      id: receipts[0].json.data.id, rideId: assigned.id, status: 'PENDING',
+      amountPaise: assigned.fare.totalPaise, currency: assigned.fare.currency,
+    });
+    assert.ok(receipts[0].json.data.id);
+    const providerUrl = 'https://api.razorpay.com/v1/orders';
+    const localFetch = globalThis.fetch;
+    const providerOrders = [];
+    let loseCreateResponse = true;
+    const mockFetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (!String(url).startsWith(providerUrl)) return localFetch(url, options);
+      assert.equal(options.headers.Authorization, 'Basic ' + Buffer.from('rzp_test_fixture:test-fixture-only').toString('base64'));
+      if (options.method === 'POST') {
+        providerOrders.push({ ...JSON.parse(options.body), id: 'order_fixture', status: 'created' });
+        if (loseCreateResponse) { loseCreateResponse = false; throw new Error('Response lost'); }
+      }
+      if (String(url).includes('?receipt=')) return Response.json({ items: providerOrders });
+      return Response.json(providerOrders[0]);
+    });
+    try {
+      const call = (action, token = assignedRider.token) => api('POST', `/rides/${assigned.id}/payment/${action}`, { token });
+      assert.equal((await call('checkout', pendingRider.token)).status, 404);
+      assert.equal((await call('confirm')).json.data.code, 'CHECKOUT_REQUIRED');
+      assert.equal((await call('checkout')).status, 502);
+      const checkout = await call('checkout');
+      assert.equal(checkout.status, 200);
+      assert.deepEqual(checkout.json.data, {
+        orderId: 'order_fixture', keyId: 'rzp_test_fixture', amountPaise: assigned.fare.totalPaise, currency: 'INR',
+      });
+      assert.deepEqual((await call('checkout')).json, checkout.json);
+      assert.equal(providerOrders.length, 1);
+      assert.equal((await call('confirm')).json.data.status, 'PENDING');
+      Object.assign(providerOrders[0], { status: 'paid', amount_paid: assigned.fare.totalPaise, amount_due: 0, currency: 'USD' });
+      assert.equal((await call('confirm')).status, 502);
+      providerOrders[0].currency = 'INR';
+      assert.equal((await call('confirm')).json.data.status, 'PAID');
+      assert.equal((await call('confirm')).json.data.status, 'PAID');
+      assert.equal((await payment(assignedRider.token)).json.data.status, 'PAID');
+      assert.equal((await call('checkout')).json.data.code, 'ALREADY_PAID');
+    } finally {
+      mockFetch.mock.restore();
+    }
     assert.deepEqual((await start(startKey)).json, started.json);
     assert.deepEqual((await assignment()).json, original.json);
     assert.equal((await api('GET', `/rides/${assigned.id}`, { token: driver.token })).json.data.status, 'COMPLETED');
@@ -404,13 +456,44 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
   await t.test('pre-pricing bookings expose an unknown fare on read and replay', async () => {
     const legacyKey = randomUUID();
     const oldRide = await prisma.ride.create({ data: {
-      riderId: rider.id, requestKey: legacyKey, status: 'CANCELLED',
+      riderId: rider.id, requestKey: legacyKey, status: 'COMPLETED', driverId: driver.id,
       pickupAddress: trip.pickup.address, pickupLatitude: trip.pickup.latitude, pickupLongitude: trip.pickup.longitude,
       dropoffAddress: trip.dropoff.address, dropoffLatitude: trip.dropoff.latitude, dropoffLongitude: trip.dropoff.longitude,
     } });
     const read = await api('GET', `/rides/${oldRide.id}`, { token: rider.token });
     assert.equal(read.json.data.fare, null);
+    const payment = await api('POST', `/rides/${oldRide.id}/payment`, { token: rider.token });
+    assert.equal(payment.status, 409);
+    assert.equal(payment.json.data.code, 'FARE_UNAVAILABLE');
     const replay = await api('POST', '/rides', { token: rider.token, key: legacyKey, body: trip });
     assert.deepEqual(replay.json.data, read.json.data);
+  });
+
+  await t.test('signed Razorpay events reconcile a fare and tolerate duplicate and late deliveries', async () => {
+    const orderId = 'order_' + randomUUID().replaceAll('-', '');
+    const ride = await prisma.ride.create({ data: {
+      riderId: rider.id, driverId: driver.id, requestKey: randomUUID(), status: 'COMPLETED',
+      pickupAddress: trip.pickup.address, pickupLatitude: trip.pickup.latitude, pickupLongitude: trip.pickup.longitude,
+      dropoffAddress: trip.dropoff.address, dropoffLatitude: trip.dropoff.latitude, dropoffLongitude: trip.dropoff.longitude,
+      fare: { create: { currency: 'INR', baseFarePaise: 5000, perKilometerPaise: 1000, distanceMeters: 1000,
+        distanceFarePaise: 1000, totalPaise: 6000, payment: { create: { orderId } } } },
+    } });
+    const current = () => prisma.payment.findUniqueOrThrow({ where: { rideId: ride.id } });
+    const order = { id: orderId, receipt: (await current()).id, amount: 6000, amount_paid: 6000, amount_due: 0,
+      currency: 'INR', status: 'paid' };
+    const event = { event: 'order.paid', payload: { order: { entity: order } } };
+    async function deliver(payload, secret = process.env.RAZORPAY_WEBHOOK_SECRET) {
+      const body = JSON.stringify(payload, null, 2);
+      const signature = createHmac('sha256', secret).update(body).digest('hex');
+      return fetch(base + '/api/v1/webhooks/razorpay', { method: 'POST', body,
+        headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': signature } });
+    }
+    assert.equal((await deliver(event, 'wrong-secret')).status, 401);
+    assert.equal((await deliver({ event: 'order.paid', payload: { order: { entity: { ...order, amount_due: 1 } } } })).status, 400);
+    assert.equal((await current()).status, 'PENDING');
+    const duplicates = await Promise.all([deliver(event), deliver(event)]);
+    assert.deepEqual(duplicates.map(response => response.status), [200, 200]);
+    assert.equal((await deliver({ event: 'payment.authorized' })).status, 200);
+    assert.equal((await current()).status, 'PAID');
   });
 });

@@ -19,6 +19,8 @@ test('startup validates settings and safely parses numeric and boolean values', 
   assert.throws(() => validateEnvironment({ ...base, PORT: '12.5' }), /PORT/);
   assert.throws(() => validateEnvironment({ ...base, DATABASE_URL: 'https://example.com' }), /DATABASE_URL/);
   assert.throws(() => validateEnvironment({ ...base, JWT_SECRET: 'short' }), /JWT_SECRET/);
+  assert.throws(() => validateEnvironment({ ...base, RAZORPAY_KEY_ID: 'rzp_test_fixture' }), /Test Mode/);
+  assert.throws(() => validateEnvironment({ ...base, RAZORPAY_KEY_ID: 'rzp_live_fixture', RAZORPAY_KEY_SECRET: 'fixture' }), /Test Mode/);
 });
 
 test('all JSON responses share the same four fields', () => {

@@ -10,6 +10,7 @@ import { DriversModule } from './modules/drivers/drivers.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { RidersModule } from './modules/riders/riders.module.js';
 import { PricingModule } from './modules/pricing/pricing.module.js';
+import { PaymentsModule } from './modules/payments/payments.module.js';
 import { RidesModule } from './modules/rides/rides.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { VehiclesModule } from './modules/vehicles/vehicles.module.js';
@@ -22,6 +23,7 @@ import { VehiclesModule } from './modules/vehicles/vehicles.module.js';
     UsersModule,
     RidersModule,
     PricingModule,
+    PaymentsModule,
     DriversModule,
     VehiclesModule,
     RidesModule,
