@@ -15,6 +15,14 @@ enum Role {
   ADMIN
 }
 
+model AuthRateLimit {
+  key       String   @id
+  attempts  Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
 model User {
   id           String         @id @default(uuid()) @db.Uuid
   email        String         @unique @db.VarChar(254)

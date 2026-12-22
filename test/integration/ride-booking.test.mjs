@@ -12,6 +12,7 @@ process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL = integrationUrl;
 process.env.JWT_SECRET = randomUUID() + randomUUID();
 process.env.SWAGGER_ENABLED = 'true';
+process.env.METRICS_TOKEN = '';
 process.env.RAZORPAY_KEY_ID = 'rzp_test_fixture';
 process.env.RAZORPAY_KEY_SECRET = 'test-fixture-only';
 process.env.RAZORPAY_WEBHOOK_SECRET = 'webhook-fixture-only';
@@ -112,6 +113,7 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     const health = await api('GET', '/health');
     assert.equal(health.status, 200);
     assert.equal(health.json.data.database, 'up');
+    assert.equal((await api('GET', '/metrics')).status, 404);
     assert.equal((await request('GET', '/api/health')).status, 404);
     const docs = await request('GET', '/docs-json');
     assert.equal(docs.status, 200);

@@ -4,9 +4,13 @@ import { ApiProperty } from '@nestjs/swagger';
 import { TrimmedString } from '../../common/dto/trimmed-string.decorator.js';
 import { Role } from '../../infrastructure/database/generated/client.js';
 
+export function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 export class CredentialsDto {
   @ApiProperty({ example: 'rider@example.com', maxLength: 254 })
-  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim().toLowerCase() : value)
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? normalizeEmail(value) : value)
   @IsEmail()
   @MaxLength(254)
   email!: string;

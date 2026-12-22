@@ -1,0 +1,93 @@
+rule_files:
+  - ride-api.rules.yml
+evaluation_interval: 15s
+tests:
+  - name: Scrape failure must persist for a minute and clears on recovery
+    interval: 15s
+    input_series:
+      - series: 'up{job="ride-api",instance="api:3000"}'
+        values: '0x4 1'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: RideApiScrapeDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: RideApiScrapeDown
+        exp_alerts:
+          - exp_labels:
+              job: ride-api
+              instance: api:3000
+              severity: critical
+            exp_annotations:
+              summary: Ride API metrics are unreachable
+              description: Check API liveness, the Prometheus target and the metrics token.
+      - eval_time: 75s
+        alertname: RideApiScrapeDown
+        exp_alerts: []
+
+  - name: Sustained errors and slow routes fire and clear when traffic recovers
+    interval: 15s
+    input_series:
+      - series: 'ride_api_http_requests_total{job="ride-api",status="200"}'
+        values: '0+18x40 740+20x24'
+      - series: 'ride_api_http_requests_total{job="ride-api",status="503"}'
+        values: '0+2x40 80x24'
+      - series: 'ride_api_http_request_duration_seconds_bucket{job="ride-api",route="/rides",le="1"}'
+        values: '0+16x40 660+20x24'
+      - series: 'ride_api_http_request_duration_seconds_bucket{job="ride-api",route="/rides",le="2.5"}'
+        values: '0+20x65'
+      - series: 'ride_api_http_request_duration_seconds_bucket{job="ride-api",route="/rides",le="+Inf"}'
+        values: '0+20x65'
+      - series: 'ride_api_http_request_duration_seconds_count{job="ride-api",route="/rides"}'
+        values: '0+20x65'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RideApiHighErrorRate
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RideApiSlowRoute
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: RideApiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than 5% of ride API responses are server errors
+              description: Check the HTTP status dashboard and correlate failed requests with API logs.
+      - eval_time: 10m
+        alertname: RideApiSlowRoute
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              route: /rides
+            exp_annotations:
+              summary: Ride API p95 exceeds one second on /rides
+              description: Check the latency dashboard and request durations for this route.
+      - eval_time: 16m
+        alertname: RideApiHighErrorRate
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: RideApiSlowRoute
+        exp_alerts: []
+
+  - name: Low traffic suppresses error and latency warnings
+    interval: 15s
+    input_series:
+      - series: 'ride_api_http_requests_total{job="ride-api",status="500"}'
+        values: '0+1x40'
+      - series: 'ride_api_http_request_duration_seconds_bucket{job="ride-api",route="/rides",le="1"}'
+        values: '0x40'
+      - series: 'ride_api_http_request_duration_seconds_bucket{job="ride-api",route="/rides",le="2.5"}'
+        values: '0+1x40'
+      - series: 'ride_api_http_request_duration_seconds_bucket{job="ride-api",route="/rides",le="+Inf"}'
+        values: '0+1x40'
+      - series: 'ride_api_http_request_duration_seconds_count{job="ride-api",route="/rides"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RideApiHighErrorRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: RideApiSlowRoute
+        exp_alerts: []

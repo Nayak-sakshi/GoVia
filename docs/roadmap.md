@@ -11,5 +11,5 @@
 | 6 | Broader concurrency, locking, and idempotency workflows | Keyed retries for manual assignment, start, complete, and cancel implemented |
 | 7 | Event-driven architecture with Kafka and BullMQ | Implemented. Ride events produce rider inbox notifications. |
 | 8 | Pricing and payments | Fare estimates, booking fare snapshots, Razorpay Test Mode checkout, rider confirmation and signed order.paid webhook reconciliation implemented. |
-| 9 | Production readiness, monitoring, testing, and deployment | In progress. HTTP probes, correlated access logs, and CI checks for builds, migrations, API requests and event workers implemented. |
+| 9 | Production readiness, monitoring, testing, and deployment | In progress. API and worker containers, migrations, CI, health probes, access logs, Grafana, Prometheus alerts, Alertmanager email delivery, authentication limits, Helmet, browser origin controls and payload limits implemented. |
 | 10 | Advanced distributed architecture and optional service extraction | Planned |

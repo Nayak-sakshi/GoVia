@@ -4,6 +4,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import type { Environment } from '../../config/env.validation.js';
 import { UsersModule } from '../users/users.module.js';
+import { DatabaseModule } from '../../infrastructure/database/database.module.js';
+import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import { AuthRateLimitRepository } from './auth-rate-limit.repository.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './jwt.strategy.js';
@@ -13,6 +16,7 @@ import { tokenAudience, tokenIssuer } from './token.config.js';
 @Module({
   imports: [
     UsersModule,
+    DatabaseModule,
     PassportModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
@@ -28,7 +32,7 @@ import { tokenAudience, tokenIssuer } from './token.config.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordService],
+  providers: [AuthService, JwtStrategy, PasswordService, AuthRateLimitGuard, AuthRateLimitRepository],
   exports: [AuthService, JwtModule, JwtStrategy],
 })
 export class AuthModule {}

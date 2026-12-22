@@ -12,6 +12,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
   constructor(private readonly adapterHost: HttpAdapterHost) {}
 
   catch(error: unknown, host: ArgumentsHost): void {
+    if (error instanceof Error && 'type' in error && 'status' in error && error.status === 413
+      && (error.type === 'entity.too.large' || error.type === 'parameters.too.many')) {
+      error = new ApiException(413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+    }
     const status = error instanceof HttpException ? error.getStatus() : 500;
     const unexpected = status >= 500 && !(error instanceof ApiException);
     const response = host.switchToHttp().getResponse<Response>();

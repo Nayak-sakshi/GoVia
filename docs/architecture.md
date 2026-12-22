@@ -40,3 +40,8 @@ Driver reports upsert one WGS84 geography point per driver. PostgreSQL records r
 `COMPLETED` and `CANCELLED` are terminal. The active-ride indexes and CHECK constraints are defined in the SQL migration. Preserve them when changing the ride table. Pagination uses a bounded offset for the MVP and can move to cursors as list volume grows.
 
 Keyed lifecycle requests lock the visible ride row and commit the transition and its receipt in one PostgreSQL transaction. The receipt stores the mutable ride fields at success and shares the ride's lifetime. Replays combine those values with immutable booking details. The primary key scopes receipts to a ride, actor, and request key.
+## Authentication throttling
+
+The authentication guard runs before DTO validation and password hashing. PostgreSQL upserts serialize updates for each counter across API instances. The database clock determines expiry. A new window triggers bounded cleanup of expired rows via the expiry index. Inactive entries can remain until the next window starts.
+
+Counter keys are HMACs of the action, scope and client IP or normalized email. Replicas must use the same JWT secret. Rotating that secret starts fresh counters. The API uses the direct peer IP with Express's default proxy settings. Behind a reverse proxy, requests share the proxy's IP budget. Only enable forwarded client addresses after configuring trusted proxy addresses for the deployment.

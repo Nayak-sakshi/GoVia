@@ -17,8 +17,16 @@ test('startup validates settings and safely parses numeric and boolean values', 
   assert.equal(validateEnvironment({ ...base, NODE_ENV: 'production' }).SWAGGER_ENABLED, false);
   assert.equal(validateEnvironment({ ...base, SWAGGER_ENABLED: 'false' }).SWAGGER_ENABLED, false);
   assert.throws(() => validateEnvironment({ ...base, PORT: '12.5' }), /PORT/);
+  assert.deepEqual(validateEnvironment(base).CORS_ORIGINS, []);
+  for (const origin of ['*', 'https://test.invalid/path', 'null', 'https://user@test.invalid']) {
+    assert.throws(() => validateEnvironment({ ...base, CORS_ORIGINS: origin }), /CORS_ORIGINS/);
+  }
+  assert.throws(() => validateEnvironment({ ...base, BODY_LIMIT_BYTES: '0' }), /BODY_LIMIT_BYTES/);
   assert.throws(() => validateEnvironment({ ...base, DATABASE_URL: 'https://example.com' }), /DATABASE_URL/);
   assert.throws(() => validateEnvironment({ ...base, JWT_SECRET: 'short' }), /JWT_SECRET/);
+  assert.equal(validateEnvironment(base).METRICS_TOKEN, undefined);
+  assert.throws(() => validateEnvironment({ ...base, METRICS_TOKEN: 'short' }), /METRICS_TOKEN/);
+  assert.throws(() => validateEnvironment({ ...base, METRICS_TOKEN: base.JWT_SECRET }), /METRICS_TOKEN/);
   assert.throws(() => validateEnvironment({ ...base, RAZORPAY_KEY_ID: 'rzp_test_fixture' }), /Test Mode/);
   assert.throws(() => validateEnvironment({ ...base, RAZORPAY_KEY_ID: 'rzp_live_fixture', RAZORPAY_KEY_SECRET: 'fixture' }), /Test Mode/);
 });

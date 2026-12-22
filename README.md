@@ -27,6 +27,70 @@ npm run start:dev
 
 Use `/api/v1/health/live` for the API process liveness probe and `/api/v1/health` for traffic readiness. During a PostgreSQL outage, readiness returns 503 and a responsive API continues to return 200 for liveness. Swagger is at `http://localhost:3000/docs` when enabled. The OpenAPI document is at `/docs-json`. Use `npm start` to run the last compiled build.
 
+## Run the API in Docker
+
+Use the local setup above to create `.env` and generate a JWT secret. Set `CONTAINER_DATABASE_URL` to the same database as `DATABASE_URL`, using `postgres:5432` inside Compose. For deployment, replace the example database credentials in both URLs and the PostgreSQL settings before initializing the volume.
+
+```powershell
+docker compose -f compose.yaml -f compose.api.yaml up --build -d --wait api
+Invoke-RestMethod http://localhost:3000/api/v1/health
+docker compose -f compose.yaml -f compose.api.yaml down
+```
+
+The migration container applies pending migrations before the API starts. The runtime uses production settings and binds the published port to loopback for a local reverse proxy. The API container uses port 3000 internally. Set `PORT` to change the host port.
+
+### Run the API and workers together
+
+Enable the `events` profile with both Compose files to start the API, publisher, consumer, notification processor and their dependencies. The containers use `kafka:29092` and `redis:6379` on the Compose network. All three workers use the API runtime build and run as separate processes.
+
+```powershell
+docker compose -f compose.yaml -f compose.api.yaml --profile events up --build -d --wait api publisher consumer processor
+docker compose -f compose.yaml -f compose.api.yaml --profile events logs --tail=100 publisher consumer processor
+docker compose -f compose.yaml -f compose.api.yaml --profile events down
+```
+
+On a fresh disposable stack, run `Get-Content -Raw test/container/ride-notification.mjs | docker compose -f compose.yaml -f compose.api.yaml --profile events exec -T api node --input-type=module` before shutdown. The smoke test creates a rider and booking and waits up to 60 seconds for the booking notification. Those records stay in the test database.
+
+## Prometheus HTTP metrics
+
+For the optional monitoring stack, set `METRICS_TOKEN` and `GRAFANA_ADMIN_PASSWORD` in `.env` to separate random secrets. Run the Node.js command in Local setup once per secret. The API requires a metrics token of at least 32 characters. Without monitoring, leave the token empty to disable collection.
+
+```powershell
+docker compose -f compose.yaml -f compose.api.yaml -f compose.monitoring.yaml --profile monitoring up --build -d --wait api prometheus grafana
+```
+
+Open [Ride API overview](http://localhost:3001/d/ride-api/ride-api-overview) and sign in as `admin` with the initial Grafana password. Grafana and Prometheus store data in named volumes. Prometheus reads the token from a Compose secret and scrapes every 15 seconds. Check [target health](http://localhost:9090/targets) if the dashboard shows Down. Allow at least two scrapes for rate panels. To stop the stack, use the same Compose files and profile with `down`.
+
+For an existing Prometheus installation, see [the scrape configuration](monitoring/prometheus.yml). Scrape each API instance. Counters reset when an instance restarts. The following queries show requests per second, the percentage of responses with a 5xx status, and p95 latency by route over five minutes.
+
+```promql
+sum(rate(ride_api_http_requests_total[5m]))
+
+100 * (sum(rate(ride_api_http_requests_total{status=~"5.."}[5m])) or vector(0)) / sum(rate(ride_api_http_requests_total[5m]))
+
+histogram_quantile(0.95, sum by (le, route) (rate(ride_api_http_request_duration_seconds_bucket[5m])))
+```
+
+### API alerts
+
+Prometheus evaluates [the API rules](monitoring/ride-api.rules.yml) every 15 seconds. Check [Alerts](http://localhost:9090/alerts) for pending and firing alerts. The monitoring startup command also starts [Alertmanager](http://localhost:9093) and the [local Mailpit inbox](http://localhost:8025). Alertmanager groups by alert name and severity, waits 15 seconds for the first email, sends group updates at one-minute intervals, repeats active alerts every four hours and emails recovery notices. The default inbox captures mail locally.
+
+For external delivery, copy `monitoring/alertmanager.smtp.example.yml` to `.env.alertmanager.yml` in the project root. This local file is ignored by Git and excluded from the image build. Set the recipient, sender, SMTP server, username and password in the copy. Use a server supporting STARTTLS. Set `ALERTMANAGER_CONFIG=./.env.alertmanager.yml` in `.env` and rerun the monitoring startup command. Keep the credentials file readable by the Alertmanager container and restrict host access to it.
+
+| Alert | Trigger | Duration |
+| --- | --- | --- |
+| RideApiScrapeDown | The API scrape fails or the target disappears. Check the API, network and metrics token. | 1 minute |
+| RideApiHighErrorRate | More than 5% of responses are 5xx across the API. | 5 minutes |
+| RideApiSlowRoute | A route's p95 latency exceeds 1 second. | 5 minutes |
+
+Both warnings use a rolling five-minute window and require at least 100 requests in that window across the API for errors or on the affected route for latency. The scrape alert checks metrics reachability. Use `/api/v1/health` to check database readiness.
+
+Run the rule tests from the repository root with Docker.
+
+```powershell
+docker run --rm --entrypoint /bin/promtool -v "${PWD}/monitoring:/rules:ro" -w /rules prom/prometheus:v3.5.0 test rules ride-api.test.yml
+```
+
 ## Create an admin
 
 Public registration accepts `RIDER` and `DRIVER`. Create each admin explicitly from a trusted shell with access to the target project's database.

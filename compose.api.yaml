@@ -1,0 +1,91 @@
+x-runtime: &runtime
+  build:
+    context: .
+    target: runtime
+  restart: unless-stopped
+
+x-worker: &worker
+  <<: *runtime
+  profiles: ["events"]
+  stop_grace_period: 30s
+
+x-kafka: &kafka
+  KAFKA_BROKERS: kafka:29092
+  KAFKA_RIDE_TOPIC: ${KAFKA_RIDE_TOPIC:-ride-events.v1}
+
+x-queue: &queue
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  RIDE_QUEUE_NAME: ${RIDE_QUEUE_NAME:-ride-events}
+
+services:
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment:
+      DATABASE_URL: &database ${CONTAINER_DATABASE_URL:?Set CONTAINER_DATABASE_URL with host postgres and port 5432}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *runtime
+    environment:
+      PORT: 3000
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      BODY_LIMIT_BYTES: ${BODY_LIMIT_BYTES:-102400}
+      DATABASE_URL: *database
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-900}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10s
+
+  publisher:
+    <<: *worker
+    command: ["node", "dist/infrastructure/kafka/publish-rides.js"]
+    environment:
+      <<: *kafka
+      DATABASE_URL: *database
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+
+  consumer:
+    <<: *worker
+    command: ["node", "dist/infrastructure/queue/consume-rides.js"]
+    environment:
+      <<: [*kafka, *queue]
+      KAFKA_RIDE_GROUP: ${KAFKA_RIDE_GROUP:-ride-jobs.v1}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  processor:
+    <<: *worker
+    command: ["node", "dist/infrastructure/queue/process-rides.js"]
+    environment:
+      <<: *queue
+      DATABASE_URL: *database
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy

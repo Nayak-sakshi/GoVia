@@ -1,5 +1,21 @@
 # API design
 
+## Browser access and payloads
+
+Helmet supplies HTTP security headers. Production enables HSTS and the content security policy's HTTPS upgrade directive. By default browsers receive no cross-origin permission. Set `CORS_ORIGINS` to comma-separated exact origins such as `https://rider.example.com,https://driver.example.com`. Use canonical HTTP or HTTPS origins without paths, trailing slashes or wildcards. Allowed clients can send bearer tokens and idempotency keys and read `X-Request-ID` and `Retry-After`.
+
+Socket.IO accepts the same allowlist, direct same-origin handshakes and clients without an Origin header. Include the public browser origin explicitly when a reverse proxy terminates TLS. Ride tracking still requires authentication.
+
+`BODY_LIMIT_BYTES` defaults to 102400 (100 KiB) and accepts 1024 through 10485760. It limits JSON and URL-encoded bodies, including signed webhooks, and the Socket.IO message size. Oversized HTTP bodies return 413 with `data.code` set to `PAYLOAD_TOO_LARGE`. Restart the API after changing either setting.
+
+## Authentication rate limits
+
+Login permits 30 requests per source IP and 5 per normalized email. Registration permits 15 per source IP. Each counter has an independent 60-second window starting with its first request. All attempts count, including successful and invalid requests. An IP rejection stops processing before the email check.
+
+When a counter is exhausted, the API returns HTTP 429 with `data.code` set to `AUTH_RATE_LIMITED` and a `Retry-After` header in seconds. Wait for that interval before retrying. Requests blocked by a counter do not extend its window.
+
+## Request tracking
+
 Each HTTP response includes a server-generated UUID in `X-Request-ID`. Use this value to find the matching `HttpAccess` log entry and any unexpected-error log. Access logs include the method, matched route template when available, HTTP status when headers were sent, elapsed milliseconds and completion outcome. Each retry gets a fresh request ID.
 
 All routes below use the `/api/v1` prefix. Protected routes require a JWT bearer token. Requests with a body use JSON.
@@ -8,6 +24,7 @@ All routes below use the `/api/v1` prefix. Protected routes require a JWT bearer
 | --- | --- | --- |
 | `GET /health` | Public | Check PostgreSQL readiness. |
 | `GET /health/live` | Public | Check that the API can serve HTTP requests. Returns `data.api` set to `up`. |
+| `GET /metrics` | Dedicated metrics bearer token | Prometheus text for completed HTTP requests and latency. Scrapes are excluded. Returns 404 when disabled and 401 for invalid credentials. |
 | `POST /auth/register` | Public | Create an account with `email`, `password`, `name`, and `role` set to `RIDER` or `DRIVER`. |
 | `POST /auth/login` | Public | Exchange `email` and `password` for an access token. |
 | `GET /users/me` | Signed in | View your account. |

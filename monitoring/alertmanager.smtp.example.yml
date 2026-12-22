@@ -1,0 +1,17 @@
+route:
+  receiver: operations
+  group_by: [alertname, severity]
+  group_wait: 15s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: operations
+    email_configs:
+      - to: operations@example.invalid
+        from: alerts@example.invalid
+        smarthost: smtp.example.invalid:587
+        auth_username: alerts@example.invalid
+        auth_password: 'replace-with-smtp-password'
+        require_tls: true
+        send_resolved: true
