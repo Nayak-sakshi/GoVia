@@ -68,6 +68,17 @@ export class RidesService {
     return rideResponse(await this.findVisible(user, id));
   }
 
+  async active(user: Principal) {
+    const ride = await this.rides.findActive(user);
+    return { ride: ride ? rideResponse(ride) : null };
+  }
+
+  async pickupDetails(id: string, riderId: string) {
+    const driver = (await this.rides.pickupDetails(id, riderId))?.driver;
+    if (!driver?.vehicle) throw new NotFoundException('Pickup details unavailable');
+    return { driverName: driver.user.name, vehicle: driver.vehicle };
+  }
+
   async list(user: Principal, input: ListRidesDto) {
     const items = (await this.rides.list(user, input)).map(rideResponse);
     return { items, page: input.page, limit: input.limit };

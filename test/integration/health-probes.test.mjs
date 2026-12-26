@@ -12,6 +12,27 @@ process.env.CORS_ORIGINS = 'https://rider.example.com, https://driver.example.co
 process.env.BODY_LIMIT_BYTES = '1024';
 const { createApp } = await import('../../dist/create-app.js');
 
+test('the web client and its assets load independently of database readiness', async t => {
+  const { app } = await createApp();
+  t.after(() => app.close());
+  app.useLogger(false);
+  await app.listen(0, '127.0.0.1');
+  const base = await app.getUrl();
+  const home = await fetch(base);
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get('content-type'), /text\/html/);
+  const html = await home.text();
+  assert.match(html, /id="root"/);
+  const bundle = html.match(/src="(\/assets\/[^"]+\.js)"/);
+  assert.ok(bundle);
+  const script = await fetch(base + bundle[1], { method: 'HEAD' });
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get('content-type'), /javascript/);
+  const map = await fetch(base + '/pune.json', { method: 'HEAD' });
+  assert.equal(map.status, 200);
+  assert.match(map.headers.get('content-type'), /application\/json/);
+});
+
 test('browser security headers, CORS and payload limits apply before authentication', async t => {
   const { app } = await createApp();
   t.after(() => app.close());

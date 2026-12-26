@@ -1,5 +1,15 @@
 # Roadmap
 
+## Web app
+
+- Riders can review fares, book or repeat trips, see the assigned vehicle, track the driver and read notifications. Completed trips support Razorpay test checkout, printable fare summaries and receipts for confirmed payments.
+- Drivers can manage their vehicle, availability and location sharing. The dashboard shows the current assignment independently of trip history, including the next stop, fare and coordinates.
+- Admins can inspect users and available drivers, assign rides and cancel eligible bookings.
+
+Riders and drivers share an account-scoped lookup for active trips. The map supports local Pune search, coordinate entry and named pins. It previews approximate street routes and falls back to a direct line outside coverage. Pricing uses the server's straight-line distance.
+
+## Backend phases
+
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | NestJS foundation, PostgreSQL, Prisma, API contract, Swagger, readiness | Implemented |

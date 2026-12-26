@@ -260,6 +260,20 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     });
     assert.equal(booking.json.data.driverId, driver.id);
     const rideId = booking.json.data.id;
+    const active = token => api('GET', '/rides/active', { token });
+    assert.deepEqual((await active(driver.token)).json.data.ride, booking.json.data);
+    assert.deepEqual((await active(rider.token)).json.data.ride, booking.json.data);
+    assert.deepEqual((await active(otherDriver.token)).json.data, { ride: null });
+    assert.deepEqual((await active(otherRider.token)).json.data, { ride: null });
+    assert.equal((await active(admin)).status, 403);
+    const details = token => api('GET', `/rides/${rideId}/pickup-details`, { token });
+    const pickup = await details(rider.token);
+    assert.equal(pickup.status, 200);
+    const { plate, make, model, color } = await prisma.vehicle.findUniqueOrThrow({ where: { driverId: driver.id } });
+    assert.deepEqual(pickup.json.data, { driverName: 'driver', vehicle: { plate, make, model, color } });
+    assert.equal((await details(otherRider.token)).status, 404);
+    assert.equal((await details(driver.token)).status, 403);
+    assert.equal((await details(admin)).status, 403);
     function open(token) {
       const socket = io(base + '/ride-tracking', {
         auth: { token, rideId }, autoConnect: false, reconnection: false, forceNew: true,
@@ -284,6 +298,8 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     const [update] = await event;
     assert.deepEqual(update.data, { rideId, ...location, reportedAt: saved.json.data.reportedAt });
     assert.equal((await api('POST', `/rides/${rideId}/cancel`, { token: rider.token })).status, 200);
+    assert.equal((await details(rider.token)).status, 404);
+    assert.deepEqual((await active(driver.token)).json.data, { ride: null });
     await checkConnection(rider.token, 'connect_error');
     let leaked = false;
     socket.on('driver.location', () => { leaked = true; });
@@ -343,6 +359,8 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     const pending = assigned.id === firstRide ? secondRide : firstRide;
     const assignedRider = assigned.id === firstRide ? rider : otherRider;
     const pendingRider = pending === firstRide ? rider : otherRider;
+    assert.equal((await api('GET', '/rides/active', { token: pendingRider.token })).json.data.ride.id, pending);
+    assert.equal((await api('GET', `/rides/${pending}/pickup-details`, { token: pendingRider.token })).status, 404);
     const assignment = (driverId = driver.id, key = dispatchKey) =>
       api('POST', `/rides/${assigned.id}/assign`, { token: admin, key, body: { driverId } });
     const original = await assignment(driver.id.toUpperCase());
@@ -360,6 +378,9 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     const start = key => api('POST', `/rides/${assigned.id}/start`, { token: driver.token, key });
     assert.equal((await start('bad-key')).status, 400);
     const [started, duplicateStart] = await Promise.all([start(startKey), start(startKey)]);
+    assert.equal((await api('GET', '/rides/active', { token: driver.token })).json.data.ride.status, 'IN_PROGRESS');
+    const pickupDetails = () => api('GET', `/rides/${assigned.id}/pickup-details`, { token: assignedRider.token });
+    assert.equal((await pickupDetails()).status, 200);
     assert.equal(started.json.data.status, 'IN_PROGRESS');
     assert.deepEqual(started.json.data.fare, assigned.fare);
     assert.ok(started.json.data.fare.totalPaise > 0);
@@ -370,6 +391,8 @@ test('Ride booking and live tracking against PostgreSQL', async (t) => {
     const payment = token => api('POST', `/rides/${assigned.id}/payment`, { token });
     assert.equal((await payment(assignedRider.token)).json.data.code, 'RIDE_NOT_COMPLETED');
     assert.equal((await api('POST', `/rides/${assigned.id}/complete`, { token: driver.token })).json.data.status, 'COMPLETED');
+    assert.equal((await pickupDetails()).status, 404);
+    assert.deepEqual((await api('GET', '/rides/active', { token: driver.token })).json.data, { ride: null });
     assert.equal((await payment(pendingRider.token)).status, 404);
     assert.equal((await payment(driver.token)).status, 403);
     const receipts = await Promise.all([payment(assignedRider.token), payment(assignedRider.token)]);

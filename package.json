@@ -13,7 +13,9 @@
     "test:queue": "npm run build && node --test test/queue/consumer.test.mjs",
     "events:publish": "node dist/infrastructure/kafka/publish-rides.js",
     "test:kafka": "npm run build && node --test test/kafka/publisher.test.mjs",
-    "build": "npm run prisma:generate && nest build",
+    "build": "npm run prisma:generate && nest build && npm run build:web",
+    "build:web": "tsc -p web/tsconfig.json && vite build web --outDir ../dist/web --emptyOutDir",
+    "dev:web": "vite web",
     "start": "node dist/main.js",
     "prestart:dev": "npm run prisma:generate",
     "start:dev": "nest start --watch",
@@ -57,12 +59,21 @@
     }
   },
   "devDependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
     "@nestjs/cli": "^11.0.0",
     "@types/express": "^5.0.0",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^24.0.0",
     "@types/passport-jwt": "^4.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.96.0",
     "prisma": "7.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "socket.io-client": "^4.8.4",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8"
   }
 }

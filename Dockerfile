@@ -15,6 +15,7 @@ FROM migrate AS build
 USER root
 COPY nest-cli.json tsconfig*.json ./
 COPY src ./src
+COPY web ./web
 RUN npm run build && npm prune --omit=dev
 
 FROM base AS runtime

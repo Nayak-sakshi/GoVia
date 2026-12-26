@@ -1,4 +1,4 @@
-import { Body, Controller, createParamDecorator, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, type ExecutionContext } from '@nestjs/common';
+import { Body, Controller, createParamDecorator, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, type ExecutionContext } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentUser, Roles, type Principal } from '../../common/auth/access.decorators.js';
@@ -44,11 +44,48 @@ export class RidesController {
     return this.rides.list(user, input);
   }
 
+  @Get('active')
+  @Roles([Role.RIDER, Role.DRIVER])
+  @Header('Cache-Control', 'private, no-store')
+  @ResponseMessage('Current ride')
+  @ApiEnvelope(200, 'Current ride', {
+    type: 'object', required: ['ride'],
+    properties: { ride: { type: 'object', nullable: true, description: 'Visible active ride or null when idle' } },
+  })
+  @ApiEnvelope(403, 'Rider or driver access required')
+  active(@CurrentUser() user: Principal) {
+    return this.rides.active(user);
+  }
+
   @Get(':id')
   @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
   @ApiEnvelope(200, 'Success')
   get(@CurrentUser() user: Principal, @rideId() id: string) {
     return this.rides.get(user, id);
+  }
+
+  @Get(':id/pickup-details')
+  @Roles([Role.RIDER])
+  @Header('Cache-Control', 'private, no-store')
+  @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
+  @ResponseMessage('Pickup details')
+  @ApiEnvelope(200, 'Pickup details', {
+    type: 'object', required: ['driverName', 'vehicle'],
+    properties: {
+      driverName: { type: 'string' },
+      vehicle: {
+        type: 'object', required: ['make', 'model', 'color', 'plate'],
+        properties: {
+          make: { type: 'string' }, model: { type: 'string' },
+          color: { type: 'string' }, plate: { type: 'string' },
+        },
+      },
+    },
+  })
+  @ApiEnvelope(403, 'Rider access required')
+  @ApiEnvelope(404, 'Pickup details unavailable')
+  pickupDetails(@CurrentUser() user: Principal, @rideId() id: string) {
+    return this.rides.pickupDetails(id, user.id);
   }
 
   @Post(':id/assign')

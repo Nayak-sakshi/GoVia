@@ -1,6 +1,6 @@
-# Ride Booking API
+# GoVia ride booking
 
-Backend-only ride booking platform built with NestJS, TypeScript, Prisma, and PostgreSQL. Phases 0–3 cover the foundation, JWT authentication, account profiles, vehicles, and the ride lifecycle.
+GoVia combines a React and TypeScript web client with a NestJS API, Prisma and PostgreSQL with PostGIS.
 
 ## Local setup
 
@@ -22,10 +22,36 @@ npm ci
 npm run prisma:validate
 npm run db:deploy
 npm run build
-npm run start:dev
+npm start
 ```
 
 Use `/api/v1/health/live` for the API process liveness probe and `/api/v1/health` for traffic readiness. During a PostgreSQL outage, readiness returns 503 and a responsive API continues to return 200 for liveness. Swagger is at `http://localhost:3000/docs` when enabled. The OpenAPI document is at `/docs-json`. Use `npm start` to run the last compiled build.
+
+## Web app
+
+Open [GoVia](http://localhost:3000/) after starting the server. The API and web app share the same port. For development, run `npm run start:dev` and `npm run dev:web` in separate terminals and open the URL printed by Vite. Vite proxies API and Socket.IO requests to port 3000. Run `npm run build:web` for a client type check and production bundle.
+
+1. Sign up as a driver, save a vehicle and go online. Allow location access on localhost or HTTPS. Keep the driver page open for updates every 15 seconds. Go offline before closing the tab.
+2. Use a separate browser session as a rider. Set pickup near the driver's reported location, select a destination and review the fare. You can also book without an available driver and assign one from an existing admin account.
+3. Open the assigned trip as the driver, start it and complete it. Check My trips as the rider to view payment status. Checkout requires the API's Razorpay test credentials. Inbox delivery depends on the event workers.
+
+The driver's **Drive** screen shows vehicle setup, availability and the current assignment. While the app is visible it checks for assignments every eight seconds and refreshes when you return. A new assignment also appears above filtered history in **My trips**. Select it to open the dashboard. You can copy the pickup coordinates before starting a ride and the destination coordinates once it starts. If clipboard permission is unavailable, the button displays the coordinates for manual selection.
+
+Availability and browser location sharing are separate. After a reload, an online driver can resume sharing with **Share location every 15s**. Use **Go offline** to stop accepting new assignments. An existing trip stays assigned until completed or canceled.
+
+During a booking, the rider's **Ride** tab shows the current trip. Select **View ride** for the fare and eligible actions. The progress indicator follows the server's ride status. Live driver positions appear after the next location report. The browser checks every five seconds and hides the marker on disconnect or after 45 seconds without receiving a newer position. The server timestamp determines report order. The client continues checking ride status separately.
+
+To test recovery, select **Stop sharing location** on the driver dashboard after the rider sees **Live location**. Keep both tabs open. After 45–50 seconds the rider should see **Location delayed** and the driver marker should disappear. Select **Retry**, then resume sharing from the driver dashboard. The next position should restore the marker without changing the ride stage.
+
+Assigned and in-progress rides show the driver name, vehicle color, make, model and plate to the owning rider. Completed rides with a recorded fare offer a printable summary. After the payment API confirms payment, the printout is labeled **Receipt** and includes the test payment reference. Choose **Book this route again** on a finished or canceled trip to review both saved locations, get a fresh fare and confirm a new booking. A previous GPS location keeps its original coordinates.
+
+Search runs locally across Pune landmarks, neighborhoods and stations. Try `Balewadi`, `बालेवाडी` or a latitude and longitude pair such as `18.53, 73.85`. Use the arrow keys and Enter to pick a result. With **Choose on map**, tap to place or move the pin, optionally name it, then confirm. Tokens are stored in session storage and expire according to the API configuration.
+
+The solid route is an approximate preview computed in a browser worker from bundled Pune streets. Dotted segments connect pins to nearby streets. A dashed direct line appears when no suitable preview is available. The simplified street data omits one-way rules, turn restrictions and traffic. Use a navigation app for driving directions. Fare estimates and bookings continue to use straight-line distance from the API.
+
+The search index in `web/places.json` contains deduplicated named place and transit points from the same OpenFreeMap tiles as the map below, under the same attribution and ODbL terms. Station labels identify map features and do not indicate service availability.
+
+The central Pune map in `web/public/pune.json` uses simplified zoom 13 vector tile geometry from [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/), derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL 1.0. Other areas and wider views use online OpenStreetMap tiles. Configure an appropriate tile service before high-volume deployment.
 
 ## Run the API in Docker
 

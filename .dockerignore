@@ -8,5 +8,7 @@
 !prisma/**
 !src/
 !src/**
+!web/
+!web/**
 src/infrastructure/database/generated
 **/.env*

@@ -6,6 +6,7 @@ import { ApiException } from '../../common/exceptions/api.exception.js';
 import { Prisma, RideStatus, Role, type RideFare } from '../../infrastructure/database/generated/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import type { BookRideDto, ListRidesDto } from './ride.dto.js';
+import { activeDriverStatuses } from './ride-lifecycle.js';
 
 class DriverClaimConflict extends Error {}
 
@@ -74,6 +75,26 @@ export class RidesRepository {
 
   find(id: string, user: Principal) {
     return this.prisma.ride.findUnique({ where: { id, ...visibility(user) }, select: rideSelect });
+  }
+
+  findActive(user: Principal) {
+    const statuses = user.role === Role.DRIVER
+      ? activeDriverStatuses
+      : [RideStatus.REQUESTED, ...activeDriverStatuses];
+    return this.prisma.ride.findFirst({
+      where: { ...visibility(user), status: { in: statuses } },
+      select: rideSelect,
+    });
+  }
+
+  pickupDetails(id: string, riderId: string) {
+    return this.prisma.ride.findUnique({
+      where: { id, riderId, status: { in: activeDriverStatuses } },
+      select: { driver: { select: {
+        user: { select: { name: true } },
+        vehicle: { select: { make: true, model: true, color: true, plate: true } },
+      } } },
+    });
   }
 
   list(user: Principal, { page, limit, status }: ListRidesDto) {

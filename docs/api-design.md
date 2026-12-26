@@ -42,7 +42,9 @@ All routes below use the `/api/v1` prefix. Protected routes require a JWT bearer
 | `POST /rides` | Rider | Book a ride with pickup and drop-off details and an `Idempotency-Key` header. |
 | `POST /pricing/estimate` | Rider | Preview the distance, base fare, distance charge, and total for the supplied booking body. |
 | `GET /rides` | Signed in | List visible rides. Filter by `status` when needed. |
+| `GET /rides/active` | Rider or driver | Return the current account's active ride in `data.ride`, or `null` when idle. |
 | `GET /rides/{id}` | Ride owner, assigned driver, admin | Read a ride. |
+| `GET /rides/{id}/pickup-details` | Owning rider | Read the current driver name and vehicle make, model, color and plate while assigned or in progress. |
 | `POST /rides/{id}/assign` | Admin | Assign a requested ride to the supplied `driverId`. |
 | `POST /rides/{id}/start` | Assigned driver | Start an assigned ride. |
 | `POST /rides/{id}/complete` | Assigned driver | Complete an in-progress ride. |
@@ -51,6 +53,8 @@ All routes below use the `/api/v1` prefix. Protected routes require a JWT bearer
 List routes accept `page` and `limit`, which default to 1 and 20. The maximum limit is 100. List responses include `items`, `page`, and `limit` in `data`. Riders see their own rides, drivers see rides assigned to them, and admins see all rides. A ride outside the caller's visibility returns `404`.
 
 ## Booking body
+
+The active ride lookup is independent of history filters and pagination. Riders can see their requested, assigned or in-progress booking. Drivers can see only their assigned or in-progress ride. The database enforces one active ride per account. This endpoint uses `Cache-Control: private, no-store` and returns 403 for admins.
 
 Riders can send the same body to `POST /api/v1/pricing/estimate` before booking. The demo tariff is ₹30 plus ₹12 per kilometer of straight-line pickup-to-dropoff distance. PostGIS calculates the WGS84 spheroidal distance and rounds it to whole meters. The distance charge rounds to the nearest paise. For example, 1,113 meters costs 4,336 paise (₹43.36), including the base fare. The response is a preview and creates no ride or payment.
 
@@ -76,6 +80,8 @@ For `assign`, `start`, `complete`, and `cancel`, send an optional UUID v4 in `Id
 `GET /api/v1/riders/me/notifications` requires a rider bearer token. The paginated `data.items` list contains `eventId` (decimal string), `rideId`, `status`, and `occurredAt`. Items appear after the worker processes the event and are ordered by event time, newest first. For example, an `ASSIGNED` item tells the rider that a driver has been assigned.
 
 ## Live ride tracking
+
+The pickup details response uses `data.driverName` and `data.vehicle` with `Cache-Control: private, no-store`. Other riders and trips without an active assignment return 404. Non-rider roles receive 403. The details come from the current driver profile and are excluded from trip history and receipts.
 
 Connect a Socket.IO 4 client to the `/ride-tracking` namespace on the API host with `auth: { token, rideId }`. Use the rider's JWT and the ID of their assigned or in-progress ride. Listen for `driver.location`. Each new driver report delivers the standard response envelope with `rideId`, `latitude`, `longitude`, and `reportedAt` in `data`. Use `reportedAt` to order updates. Failed subscriptions emit `connect_error`. On token expiry, reconnect with a fresh token. The stream delivers new reports while connected and runs on a single API instance.
 
